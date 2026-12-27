@@ -103,8 +103,9 @@ var poster = client.AddTheDiscordList(token, new TdlOptions
 
 `MinGap` is a hard floor between two stats requests, and it cannot go below 60
 seconds. A join storm, a mass reconnect and a manual `PostStatsAsync()` all route
-through it, so the ceiling is structurally one request per minute. An unchanged
-count is not re-sent until 30 minutes have passed.
+through it, so the ceiling is structurally one request per minute. `Interval`
+never runs faster than `MinGap`. An unchanged count is not re-sent until 30
+minutes have passed.
 
 `Commands.PostEmpty` is `false` because posting an empty array **clears** the
 command list on your listing. Turn it on only if that is what you mean.

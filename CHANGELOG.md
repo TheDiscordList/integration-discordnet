@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A `Stats.Interval` below `MinGap` no longer spins on an unchanged count, and one
+  too long for a timer no longer ends the stats posts.
+- An exception while a run reads the client no longer ends that publisher: it runs
+  again a minute later.
+
 ## 0.2.1
 
 - A shard reads `disconnected` only once Discord.Net has stopped reconnecting it.

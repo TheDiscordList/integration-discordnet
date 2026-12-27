@@ -527,6 +527,54 @@ public sealed class CadenceTests
         Assert.Single(h.Http.To("stats"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task AStatsIntervalUnderTheGapCannotSpin(int milliseconds)
+    {
+        var measured = 0;
+        await using var h = new Harness(options =>
+        {
+            options.Stats.Interval = TimeSpan.FromMilliseconds(milliseconds);
+            options.ServerCount = () => Task.FromResult(Interlocked.Increment(ref measured) > 0 ? 10 : 0);
+        });
+
+        h.Ready();
+        await h.Advance(TimeSpan.FromMinutes(10));
+
+        Assert.InRange(measured, 8, 11);
+        Assert.Single(h.Http.To("stats"));
+    }
+
+    [Fact]
+    public async Task AnEndlessStatsIntervalStillPostsOnce()
+    {
+        await using var h = new Harness(options => options.Stats.Interval = TimeSpan.MaxValue);
+
+        h.Ready();
+        await h.Advance(TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(5));
+
+        Assert.Single(h.Http.To("stats"));
+        Assert.Empty(h.Errors);
+    }
+
+    [Fact]
+    public async Task AnExceptionFromTheClientDoesNotEndTheHeartbeat()
+    {
+        await using var h = new Harness();
+        h.Ready();
+        await Harness.Until(() => h.Http.To("heartbeat").Count == 1);
+
+        var shards = h.Host.Shards;
+        h.Host.Shards = null!;
+        await h.Advance(TimeSpan.FromSeconds(60));
+        Assert.Contains(h.Errors, error => error.Publisher == TdlPublisherKind.Heartbeat);
+        h.Host.Shards = shards;
+        await h.Advance(TimeSpan.FromSeconds(120));
+
+        Assert.True(h.Http.To("heartbeat").Count > 1);
+    }
+
     [Fact]
     public async Task GuildChangesAreDebounced()
     {
