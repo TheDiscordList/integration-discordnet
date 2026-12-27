@@ -12,7 +12,7 @@ public sealed partial class TdlAutoposter
 
     /// <summary>Starts publishing for a <see cref="DiscordSocketClient"/>. Safe to call before or after login.</summary>
     /// <param name="client">The client.</param>
-    /// <param name="token">The listing's stats token. Missing or blank logs a warning and returns an inert poster.</param>
+    /// <param name="token">The listing's stats token. Missing, blank or mangled logs a warning and returns an inert poster.</param>
     /// <param name="options">Optional settings.</param>
     public TdlAutoposter(DiscordSocketClient client, string? token, TdlOptions? options = null)
         : this(new DiscordNetHost(client, () => [client], processPerShard: true), token, options)
@@ -53,7 +53,7 @@ public sealed partial class TdlAutoposter
 
     /// <summary>Starts publishing for a <see cref="DiscordShardedClient"/>. Safe to call before or after login.</summary>
     /// <param name="client">The client.</param>
-    /// <param name="token">The listing's stats token. Missing or blank logs a warning and returns an inert poster.</param>
+    /// <param name="token">The listing's stats token. Missing, blank or mangled logs a warning and returns an inert poster.</param>
     /// <param name="options">Optional settings.</param>
     public TdlAutoposter(DiscordShardedClient client, string? token, TdlOptions? options = null)
         : this(new DiscordNetHost(client, () => client.Shards ?? [], processPerShard: false), token, options)

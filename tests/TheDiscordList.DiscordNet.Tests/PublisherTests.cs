@@ -1,4 +1,7 @@
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 
 namespace TheDiscordList.DiscordNet.Tests;
 
@@ -428,6 +431,50 @@ public sealed class SafetyTests
         Assert.Equal("no-token", (await h.Poster.PostHeartbeatAsync()).Skipped);
         Assert.Equal("no-token", (await h.Poster.PostCommandsAsync()).Skipped);
         Assert.Single(h.Host.Logs, log => log.Contains("No stats token", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("tdl\u200btoken")]
+    [InlineData("tdl\ntoken")]
+    [InlineData("tdl token")]
+    [InlineData("tdl_tok\u00e9n")]
+    public async Task AMangledTokenIsInertAndNeverQuoted(string token)
+    {
+        await using var h = new Harness(token: token);
+
+        h.Ready();
+
+        Assert.Equal("no-token", (await h.Poster.PostHeartbeatAsync()).Skipped);
+        Assert.Empty(h.Http.Sent);
+        Assert.DoesNotContain(token, Assert.Single(h.Host.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARedirectIsAFailureAndNotFollowed()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var requests = 0;
+        var server = Task.Run(async () =>
+        {
+            while (true)
+            {
+                using var connection = await listener.AcceptTcpClientAsync();
+                var buffer = new byte[4096];
+                var read = await connection.GetStream().ReadAsync(buffer);
+                Interlocked.Increment(ref requests);
+                var answer = Encoding.ASCII.GetString(buffer, 0, read).StartsWith("POST", StringComparison.Ordinal) ? "302 Found\r\nLocation: /login" : "200 OK";
+                await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            }
+        });
+        await using var h = new Harness(options =>
+        {
+            options.HttpClient = null;
+            options.BaseUrl = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/api";
+        });
+
+        Assert.Equal(new TdlPostResult(false, 302), await h.Drive(h.Poster.PostStatsAsync()));
+        Assert.Equal(Publisher.MaxAttempts, requests);
     }
 
     [Fact]

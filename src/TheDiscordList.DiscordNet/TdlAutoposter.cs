@@ -43,7 +43,14 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
             return;
         }
 
-        var http = Options.HttpClient ?? (_ownedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }));
+        if (token.Any(character => character is < '!' or > '~'))
+        {
+            WarnOnce("no-token", "The stats token contains whitespace or characters that are not plain ASCII; auto-posting is disabled. Copy it again from the listing's manage page.");
+            return;
+        }
+
+        // A followed redirect repeats the POST as a GET, and any page that answers 200 reads as posted.
+        var http = Options.HttpClient ?? (_ownedHttp = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(15) }));
         _api = new TdlApiClient(http, Options.BaseUrl, token, UserAgent, Options.TimeProvider, _stopping.Token);
 
         if (Options.Stats.Enabled)

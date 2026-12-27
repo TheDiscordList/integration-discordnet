@@ -42,8 +42,9 @@ scoped to one listing, so it is the only credential this package needs.
 Surrounding whitespace and a pasted `Bearer ` prefix are stripped.
 
 `AddTheDiscordList` is safe to call before or after `LoginAsync()`. With a
-missing token it warns once and returns an inert poster — a forgotten
-environment variable never takes down a deploy.
+missing token, or one with whitespace or non-ASCII characters inside, it warns
+once and returns an inert poster — a bad environment variable never takes down a
+deploy.
 
 ## Sharding
 

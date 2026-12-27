@@ -10,6 +10,10 @@
   bot without posts until the next `Ready`.
 - A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
   one, so a host clock that runs behind no longer stretches the wait.
+- A redirect from `BaseUrl` counts as a failure. It was followed as a `GET`, so a
+  page that answered `200` was reported as posted.
+- A stats token with whitespace or non-ASCII characters inside is refused with one
+  warning instead of failing on every post.
 
 ## 0.2.1
 
