@@ -120,21 +120,8 @@ public sealed partial class TdlAutoposter
     /// <summary>Returns at once: a gateway handler that blocks stalls the client.</summary>
     private Task OnReady(BaseSocketClient client)
     {
-        _ = StartFromAsync(client);
+        _ = StartAsync(async () => (await client.GetApplicationInfoAsync().ConfigureAwait(false)).Id);
         return Task.CompletedTask;
-    }
-
-    private async Task StartFromAsync(BaseSocketClient client)
-    {
-        try
-        {
-            var botId = BotId ?? (await client.GetApplicationInfoAsync().ConfigureAwait(false)).Id;
-            Start(botId);
-        }
-        catch (Exception exception)
-        {
-            WarnOnce("bot-id", $"Could not read the application id ({exception.Message}). Set TdlOptions.BotId.");
-        }
     }
 
     /// <summary>False when nobody handles <see cref="Log"/>.</summary>

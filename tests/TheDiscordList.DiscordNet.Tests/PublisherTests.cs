@@ -470,6 +470,25 @@ public sealed class SafetyTests
     }
 
     [Fact]
+    public async Task AFailedApplicationIdLookupIsRetried()
+    {
+        await using var h = new Harness(options => options.BotId = null);
+        var lookups = 0;
+        Task<ulong> Lookup() => ++lookups < 3 ? throw new HttpRequestException("Discord is down") : Task.FromResult(456UL);
+
+        var start = h.Poster.StartAsync(Lookup);
+        await h.Poster.StartAsync(Lookup);
+        Assert.Equal(1, lookups);
+        await h.Advance(TimeSpan.FromMinutes(2));
+        await start;
+
+        Assert.Equal(3, lookups);
+        await Harness.Until(() => h.Http.To("heartbeat").Count > 0);
+        Assert.EndsWith("/bots/456/heartbeat", h.Http.To("heartbeat")[0].Url, StringComparison.Ordinal);
+        Assert.Single(h.Host.Logs, log => log.Contains("application id", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ThrowingEventHandlersAreContained()
     {
         await using var h = new Harness();

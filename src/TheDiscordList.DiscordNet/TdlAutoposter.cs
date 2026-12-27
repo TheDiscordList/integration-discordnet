@@ -11,6 +11,8 @@ namespace TheDiscordList.DiscordNet;
 /// </summary>
 public sealed partial class TdlAutoposter : IAsyncDisposable
 {
+    private static readonly TimeSpan LookupRetry = TimeSpan.FromMinutes(1);
+
     private readonly TdlApiClient? _api;
     private readonly HttpClient? _ownedHttp;
     private readonly StatsPublisher? _stats;
@@ -21,6 +23,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private ulong? _botId;
     private int _started;
+    private int _lookingUp;
 
     internal TdlAutoposter(ITdlHost host, string? token, TdlOptions? options)
     {
@@ -125,7 +128,41 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Called by the adapter on every ready. Starts the publishers once.</summary>
+    /// <summary>
+    /// Called by the adapter on every ready. Nothing is posted without the application id, and a
+    /// stable connection brings no second ready, so a failed lookup is tried again until it answers.
+    /// </summary>
+    internal async Task StartAsync(Func<Task<ulong>> applicationId)
+    {
+        if (_botId is { } known)
+        {
+            Start(known);
+            return;
+        }
+
+        // One lookup is enough for every shard that turns ready meanwhile.
+        if (Interlocked.Exchange(ref _lookingUp, 1) == 1)
+        {
+            return;
+        }
+
+        while (!_stopping.IsCancellationRequested)
+        {
+            try
+            {
+                Start(await applicationId().ConfigureAwait(false));
+                return;
+            }
+            catch (Exception exception)
+            {
+                WarnOnce("bot-id", $"Could not read the application id ({exception.Message}). Retrying every minute; TdlOptions.BotId skips it.");
+            }
+
+            await Task.Delay(LookupRetry, Time, _stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>Starts the publishers once.</summary>
     internal void Start(ulong botId)
     {
         if (IsInert || _stopping.IsCancellationRequested)
