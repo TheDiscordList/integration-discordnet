@@ -117,14 +117,18 @@ internal sealed class TdlApiClient(HttpClient http, string baseUrl, string token
         _ => new(OutcomeKind.Transient, status, Error: $"TheDiscordList responded {status}."),
     };
 
-    /// <summary>The headers are wall-clock; the wait itself runs on the monotonic clock.</summary>
+    /// <summary>
+    /// The wait runs on the monotonic clock. X-RateLimit-Reset is wall-clock, and a host clock that
+    /// runs behind stretches it, so it only counts without a Retry-After.
+    /// </summary>
     private TimeSpan RetryWindow(HttpResponseMessage response)
     {
         var now = time.GetUtcNow();
         var retryAfter = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - now;
         var wait = retryAfter > TimeSpan.Zero ? retryAfter.Value : DefaultRetryAfter;
 
-        if (response.Headers.TryGetValues("X-RateLimit-Reset", out var values)
+        if (!(retryAfter > TimeSpan.Zero)
+            && response.Headers.TryGetValues("X-RateLimit-Reset", out var values)
             && long.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out var reset)
             && reset is > 0 and < 253_402_300_800)
         {

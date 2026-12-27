@@ -8,6 +8,8 @@
   again a minute later.
 - A failed application id lookup is retried every minute instead of leaving the
   bot without posts until the next `Ready`.
+- A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
+  one, so a host clock that runs behind no longer stretches the wait.
 
 ## 0.2.1
 

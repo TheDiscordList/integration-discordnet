@@ -234,9 +234,9 @@ enqueue time, not send time; never use it for freshness.
   suspends and re-probes every 30 minutes rather than disabling: the plan is
   checked per request, so a bot can gain it mid-run.
 - **Stats and commands share a rate limit** of 60 requests a minute per bot. A
-  `429` on either suspends both, honouring `Retry-After` and `X-RateLimit-Reset`
-  (60 seconds without either, never more than an hour). Heartbeats have a limiter
-  of their own, so they neither start nor honour that suspension: a stale number
+  `429` on either suspends both for `Retry-After`, or until `X-RateLimit-Reset`
+  without one (60 seconds without either, never more than an hour). Heartbeats
+  have a limiter of their own, so they neither start nor honour that suspension: a stale number
   beats a false "down" on your status page.
 - **`404` never means "bad token".** It means the id is unknown or belongs to a
   server listing; that publisher disables itself. A `401` is the bad-token

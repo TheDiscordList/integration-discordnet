@@ -252,19 +252,33 @@ public sealed class StatusHandlingTests
     }
 
     [Fact]
-    public async Task RateLimitResetHeaderExtendsTheSuspension()
+    public async Task RateLimitResetHeaderCountsWithoutARetryAfter()
     {
         await using var h = new Harness();
         var reset = Harness.Epoch.AddSeconds(300).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("Retry-After", "1"), ("X-RateLimit-Reset", reset));
+        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("X-RateLimit-Reset", reset));
 
         await h.Poster.PostStatsAsync();
         h.Http.Respond = _ => FakeHandler.Json(200, "{}");
-        await h.Advance(TimeSpan.FromSeconds(10));
+        await h.Advance(TimeSpan.FromSeconds(70));
 
         Assert.Equal("suspended", (await h.Poster.PostCommandsAsync()).Skipped);
 
-        await h.Advance(TimeSpan.FromSeconds(293), TimeSpan.FromSeconds(10));
+        await h.Advance(TimeSpan.FromSeconds(233), TimeSpan.FromSeconds(10));
+
+        Assert.True((await h.Poster.PostCommandsAsync()).Ok);
+    }
+
+    [Fact]
+    public async Task AHostClockThatRunsBehindCannotStretchTheRetryAfter()
+    {
+        await using var h = new Harness();
+        var reset = Harness.Epoch.AddMinutes(30).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("Retry-After", "60"), ("X-RateLimit-Reset", reset));
+
+        await h.Poster.PostStatsAsync();
+        h.Http.Respond = _ => FakeHandler.Json(200, "{}");
+        await h.Advance(TimeSpan.FromSeconds(63));
 
         Assert.True((await h.Poster.PostCommandsAsync()).Ok);
     }
