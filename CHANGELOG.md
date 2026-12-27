@@ -14,6 +14,8 @@
   page that answered `200` was reported as posted.
 - A stats token with whitespace or non-ASCII characters inside is refused with one
   warning instead of failing on every post.
+- A `Cluster` whose id is not between 0 and its count minus 1 leaves heartbeats off
+  with `cluster-count-unknown` instead of sending beats the API rejects.
 
 ## 0.2.1
 

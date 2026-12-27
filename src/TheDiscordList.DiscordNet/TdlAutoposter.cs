@@ -102,7 +102,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
     internal bool IsInert => _api is null;
 
     internal TdlTopology Topology => Options.Cluster is { } cluster
-        ? Host.Topology with { ClusterId = cluster.Id, ClusterCount = cluster.Count, HasAllShards = cluster.Count == 1 }
+        ? Host.Topology with { ClusterId = cluster.Id, ClusterCount = cluster.Id >= 0 && cluster.Id < cluster.Count ? cluster.Count : null, HasAllShards = cluster.Count == 1 }
         : Host.Topology;
 
     /// <summary>Posts the server count now. Never throws; subject to the 60 second floor.</summary>
@@ -244,7 +244,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
             "not-found" => $"TheDiscordList does not know bot {_botId}, or it is a server listing (404). Check TdlOptions.BotId.",
             "conflict" => "The listing is not configured for slash commands (409).",
             "cluster-count-unknown" => "Could not determine how many clusters this bot runs, and a wrong cluster_count deletes "
-                + "sibling clusters server-side. Set TdlOptions.Cluster = new(id, count) to enable heartbeats.",
+                + "sibling clusters server-side. Set TdlOptions.Cluster = new(id, count), with an id from 0 to count - 1, to enable heartbeats.",
             _ => null,
         };
 

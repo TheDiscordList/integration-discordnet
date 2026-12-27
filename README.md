@@ -77,7 +77,8 @@ var poster = client.AddTheDiscordList(token, new TdlOptions
 > API hard-deletes every cluster row whose id is `>= cluster_count` in the
 > request, so one process guessing `1` would erase all of its siblings and
 > their monitoring history. The heartbeat publisher raises `Disabled` with
-> reason `cluster-count-unknown` and logs `TdlOptions.Cluster` as the fix.
+> reason `cluster-count-unknown` and logs `TdlOptions.Cluster` as the fix. A
+> `Cluster` whose id is not between 0 and its count minus 1 gets the same answer.
 > Losing a status page beats losing data.
 
 Discord.Net keeps the total shard count internal. The package reads it by

@@ -494,6 +494,21 @@ public sealed class SafetyTests
         Assert.Equal("""{"server_count":100,"shard_count":4}""", Assert.Single(h.Http.To("stats")).Body);
     }
 
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(-1, 4)]
+    [InlineData(0, 0)]
+    public async Task AClusterIdOutsideTheCountNeverSendsHeartbeats(int id, int count)
+    {
+        await using var h = new Harness(options => options.Cluster = new TdlCluster(id, count));
+
+        h.Ready();
+
+        Assert.Equal("cluster-count-unknown", Assert.Single(h.Disabled).Reason);
+        Assert.Equal("cluster-count-unknown", (await h.Poster.PostHeartbeatAsync()).Skipped);
+        Assert.Empty(h.Http.To("heartbeat"));
+    }
+
     [Fact]
     public async Task ClusterOverrideEnablesHeartbeats()
     {
