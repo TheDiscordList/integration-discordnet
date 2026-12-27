@@ -201,6 +201,8 @@ against an empty key, so a missing environment variable fails closed.
 | `server.joined` | servers only | `TdlServerJoined` |
 | `bot.added` | bots | `TdlBotAdded` |
 | `bot.stats_reported` | bots | `TdlBotStatsReported` |
+| `post.published` | servers, bots | `TdlPostPublished` |
+| `bot.incident_opened`, `bot.incident_updated`, `bot.incident_resolved` | bots | `TdlBotIncident` |
 | `webhook.ping` | both | `TdlWebhookPing` |
 
 The names are constants on `TdlWebhookEvents`. Every envelope carries `Id`,

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The `post.published`, `bot.incident_opened`, `bot.incident_updated` and
+  `bot.incident_resolved` webhook events: `TdlPostPublished`, `TdlBotIncident` and
+  their names on `TdlWebhookEvents`.
 - A `Stats.Interval` below `MinGap` no longer spins on an unchanged count, and one
   too long for a timer no longer ends the stats posts.
 - An exception while a run reads the client no longer ends that publisher: it runs

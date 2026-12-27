@@ -140,4 +140,29 @@ public sealed class WebhookTests
         Assert.Equal(TdlWebhookEvents.ListingBumpReady, webhook.Event);
         Assert.Equal(new TdlListingBumpReady(DateTimeOffset.Parse("2026-08-14T12:34:56+00:00", System.Globalization.CultureInfo.InvariantCulture)), webhook.DataAs<TdlListingBumpReady>());
     }
+
+    [Fact]
+    public void PostPublishedDataIsTyped()
+    {
+        const string body = """{"id":"d5","event":"post.published","created_at":"2026-08-14T12:34:56+00:00","listing":{"id":"9","type":"server","name":"S","url":"https://thediscordlist.com/servers/9"},"data":{"title":"Season 2","excerpt":"It starts now","emoji":"\ud83d\ude80","tag":"events","url":"https://thediscordlist.com/servers/9/posts/season-2","published_at":"2026-08-14T12:34:56+00:00","user":null}}""";
+
+        var webhook = TdlWebhook.Verify(body, $"t={T},v1={Sign(body)}", Secret, timeProvider: At(T));
+
+        Assert.Equal(TdlWebhookEvents.PostPublished, webhook.Event);
+        Assert.Equal(new TdlPostPublished("Season 2", "It starts now", "\ud83d\ude80", "events", "https://thediscordlist.com/servers/9/posts/season-2", DateTimeOffset.Parse("2026-08-14T12:34:56+00:00", System.Globalization.CultureInfo.InvariantCulture), null), webhook.DataAs<TdlPostPublished>());
+    }
+
+    [Theory]
+    [InlineData(TdlWebhookEvents.BotIncidentOpened, "bot.incident_opened")]
+    [InlineData(TdlWebhookEvents.BotIncidentUpdated, "bot.incident_updated")]
+    [InlineData(TdlWebhookEvents.BotIncidentResolved, "bot.incident_resolved")]
+    public void IncidentDataIsTyped(string known, string sent)
+    {
+        var body = """{"id":"d6","event":"EVENT","created_at":"2026-08-14T12:34:56+00:00","listing":{"id":"1","type":"bot","name":"Bot","url":"https://thediscordlist.com/bots/1"},"data":{"incident_id":7,"title":"Cluster 1 is down","message":"It stopped sending heartbeats.","state":"investigating","severity":"down","cluster_id":1,"automatic":true,"started_at":"2026-08-14T12:34:56+00:00","resolved_at":null,"status_url":null}}""".Replace("EVENT", sent, StringComparison.Ordinal);
+
+        var webhook = TdlWebhook.Verify(body, $"t={T},v1={Sign(body)}", Secret, timeProvider: At(T));
+
+        Assert.Equal(known, webhook.Event);
+        Assert.Equal(new TdlBotIncident(7, "Cluster 1 is down", "It stopped sending heartbeats.", "investigating", "down", 1, true, DateTimeOffset.Parse("2026-08-14T12:34:56+00:00", System.Globalization.CultureInfo.InvariantCulture), null, null), webhook.DataAs<TdlBotIncident>());
+    }
 }
