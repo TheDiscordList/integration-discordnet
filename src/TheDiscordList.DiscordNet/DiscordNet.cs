@@ -12,7 +12,7 @@ public sealed partial class TdlAutoposter
 
     /// <summary>Starts publishing for a <see cref="DiscordSocketClient"/>. Safe to call before or after login.</summary>
     /// <param name="client">The client.</param>
-    /// <param name="token">The listing's stats token. Missing or blank logs a warning and returns an inert poster.</param>
+    /// <param name="token">The listing's stats token. Missing, blank or mangled logs a warning and returns an inert poster.</param>
     /// <param name="options">Optional settings.</param>
     public TdlAutoposter(DiscordSocketClient client, string? token, TdlOptions? options = null)
         : this(new DiscordNetHost(client, () => [client], processPerShard: true), token, options)
@@ -53,7 +53,7 @@ public sealed partial class TdlAutoposter
 
     /// <summary>Starts publishing for a <see cref="DiscordShardedClient"/>. Safe to call before or after login.</summary>
     /// <param name="client">The client.</param>
-    /// <param name="token">The listing's stats token. Missing or blank logs a warning and returns an inert poster.</param>
+    /// <param name="token">The listing's stats token. Missing, blank or mangled logs a warning and returns an inert poster.</param>
     /// <param name="options">Optional settings.</param>
     public TdlAutoposter(DiscordShardedClient client, string? token, TdlOptions? options = null)
         : this(new DiscordNetHost(client, () => client.Shards ?? [], processPerShard: false), token, options)
@@ -120,21 +120,8 @@ public sealed partial class TdlAutoposter
     /// <summary>Returns at once: a gateway handler that blocks stalls the client.</summary>
     private Task OnReady(BaseSocketClient client)
     {
-        _ = StartFromAsync(client);
+        _ = StartAsync(async () => (await client.GetApplicationInfoAsync().ConfigureAwait(false)).Id);
         return Task.CompletedTask;
-    }
-
-    private async Task StartFromAsync(BaseSocketClient client)
-    {
-        try
-        {
-            var botId = BotId ?? (await client.GetApplicationInfoAsync().ConfigureAwait(false)).Id;
-            Start(botId);
-        }
-        catch (Exception exception)
-        {
-            WarnOnce("bot-id", $"Could not read the application id ({exception.Message}). Set TdlOptions.BotId.");
-        }
     }
 
     /// <summary>False when nobody handles <see cref="Log"/>.</summary>

@@ -16,6 +16,8 @@ internal abstract class Publisher : IDisposable
 
     public static readonly TimeSpan BackoffMax = TimeSpan.FromSeconds(30);
 
+    public static readonly TimeSpan AfterException = TimeSpan.FromSeconds(60);
+
     private readonly ITimer _timer;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly HashSet<int> _reported = [];
@@ -213,6 +215,12 @@ internal abstract class Publisher : IDisposable
         {
             return await RunAsync(manual).ConfigureAwait(false);
         }
+        catch when (!IsDisabled)
+        {
+            // The run ended before it scheduled the next one, and nothing else would.
+            ScheduleIfRunning(AfterException);
+            throw;
+        }
         finally
         {
             _gate.Release();
@@ -255,6 +263,7 @@ internal sealed class StatsPublisher(TdlAutoposter owner) : Publisher(owner)
     public static readonly TimeSpan ForceAfter = TimeSpan.FromMinutes(30);
 
     private static readonly TimeSpan MinGapFloor = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan MaxInterval = TimeSpan.FromDays(30);
 
     private readonly object _lock = new();
     private TimeSpan? _lastPostAt;
@@ -264,7 +273,15 @@ internal sealed class StatsPublisher(TdlAutoposter owner) : Publisher(owner)
 
     public override TdlPublisherKind Kind => TdlPublisherKind.Stats;
 
-    private TimeSpan Interval => Owner.Options.Stats.Interval;
+    /// <summary>Under the gap it would spin on the unchanged-count skip; past 49 days a timer throws.</summary>
+    private TimeSpan Interval
+    {
+        get
+        {
+            var interval = Owner.Options.Stats.Interval;
+            return interval < MinGap ? MinGap : interval > MaxInterval ? MaxInterval : interval;
+        }
+    }
 
     private TimeSpan MinGap => Owner.Options.Stats.MinGap > MinGapFloor ? Owner.Options.Stats.MinGap : MinGapFloor;
 

@@ -199,11 +199,44 @@ public sealed record TdlBotAdded(DateTimeOffset AddedAt, TdlWebhookUser? User);
 /// <param name="ReportedAt">When it was stored.</param>
 public sealed record TdlBotStatsReported(int? GuildCount, int? ShardCount, DateTimeOffset ReportedAt);
 
+/// <summary><c>post.published</c> data.</summary>
+/// <param name="Title">The post's title.</param>
+/// <param name="Excerpt">The start of the post as plain text.</param>
+/// <param name="Emoji">The post's emoji.</param>
+/// <param name="Tag"><c>announcement</c>, <c>events</c>, <c>updates</c>, <c>community</c> or <c>giveaway</c>.</param>
+/// <param name="Url">The public post URL.</param>
+/// <param name="PublishedAt">When it went live.</param>
+/// <param name="User">Who published it, when known.</param>
+public sealed record TdlPostPublished(string Title, string Excerpt, string Emoji, string Tag, string Url, DateTimeOffset PublishedAt, TdlWebhookUser? User);
+
+/// <summary><c>bot.incident_opened</c>, <c>bot.incident_updated</c> and <c>bot.incident_resolved</c> data.</summary>
+/// <param name="IncidentId">The same on every event about one incident.</param>
+/// <param name="Title">The incident's title.</param>
+/// <param name="Message">The update that was just posted.</param>
+/// <param name="State"><c>investigating</c>, <c>identified</c>, <c>monitoring</c> or <c>resolved</c>.</param>
+/// <param name="Severity"><c>down</c>, <c>degraded</c> or <c>none</c>.</param>
+/// <param name="ClusterId">The cluster it covers, or null for the whole bot.</param>
+/// <param name="Automatic">True when the monitoring opened it, false when the team did.</param>
+/// <param name="StartedAt">When it started.</param>
+/// <param name="ResolvedAt">When it ended, or null while it is open.</param>
+/// <param name="StatusUrl">The public status page, or null while it is switched off.</param>
+public sealed record TdlBotIncident(
+    int IncidentId,
+    string Title,
+    string Message,
+    string State,
+    string Severity,
+    int? ClusterId,
+    bool Automatic,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? ResolvedAt,
+    string? StatusUrl);
+
 /// <summary><c>webhook.ping</c> data.</summary>
 /// <param name="Message">A human-readable note.</param>
 public sealed record TdlWebhookPing(string Message);
 
-/// <summary>The event names sent today. Answer 2xx to names not listed here too.</summary>
+/// <summary>The event names this version knows. Answer 2xx to names not listed here too.</summary>
 public static class TdlWebhookEvents
 {
     /// <summary>Data: <see cref="TdlListingBumped"/>.</summary>
@@ -223,6 +256,18 @@ public static class TdlWebhookEvents
 
     /// <summary>Data: <see cref="TdlBotStatsReported"/>.</summary>
     public const string BotStatsReported = "bot.stats_reported";
+
+    /// <summary>Data: <see cref="TdlPostPublished"/>.</summary>
+    public const string PostPublished = "post.published";
+
+    /// <summary>Data: <see cref="TdlBotIncident"/>.</summary>
+    public const string BotIncidentOpened = "bot.incident_opened";
+
+    /// <summary>Data: <see cref="TdlBotIncident"/>.</summary>
+    public const string BotIncidentUpdated = "bot.incident_updated";
+
+    /// <summary>Data: <see cref="TdlBotIncident"/>.</summary>
+    public const string BotIncidentResolved = "bot.incident_resolved";
 
     /// <summary>Data: <see cref="TdlWebhookPing"/>.</summary>
     public const string Ping = "webhook.ping";

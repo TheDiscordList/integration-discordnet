@@ -1,4 +1,7 @@
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 
 namespace TheDiscordList.DiscordNet.Tests;
 
@@ -252,19 +255,33 @@ public sealed class StatusHandlingTests
     }
 
     [Fact]
-    public async Task RateLimitResetHeaderExtendsTheSuspension()
+    public async Task RateLimitResetHeaderCountsWithoutARetryAfter()
     {
         await using var h = new Harness();
         var reset = Harness.Epoch.AddSeconds(300).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("Retry-After", "1"), ("X-RateLimit-Reset", reset));
+        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("X-RateLimit-Reset", reset));
 
         await h.Poster.PostStatsAsync();
         h.Http.Respond = _ => FakeHandler.Json(200, "{}");
-        await h.Advance(TimeSpan.FromSeconds(10));
+        await h.Advance(TimeSpan.FromSeconds(70));
 
         Assert.Equal("suspended", (await h.Poster.PostCommandsAsync()).Skipped);
 
-        await h.Advance(TimeSpan.FromSeconds(293), TimeSpan.FromSeconds(10));
+        await h.Advance(TimeSpan.FromSeconds(233), TimeSpan.FromSeconds(10));
+
+        Assert.True((await h.Poster.PostCommandsAsync()).Ok);
+    }
+
+    [Fact]
+    public async Task AHostClockThatRunsBehindCannotStretchTheRetryAfter()
+    {
+        await using var h = new Harness();
+        var reset = Harness.Epoch.AddMinutes(30).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        h.Http.Respond = _ => FakeHandler.Json(429, "{}", ("Retry-After", "60"), ("X-RateLimit-Reset", reset));
+
+        await h.Poster.PostStatsAsync();
+        h.Http.Respond = _ => FakeHandler.Json(200, "{}");
+        await h.Advance(TimeSpan.FromSeconds(63));
 
         Assert.True((await h.Poster.PostCommandsAsync()).Ok);
     }
@@ -416,6 +433,50 @@ public sealed class SafetyTests
         Assert.Single(h.Host.Logs, log => log.Contains("No stats token", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("tdl\u200btoken")]
+    [InlineData("tdl\ntoken")]
+    [InlineData("tdl token")]
+    [InlineData("tdl_tok\u00e9n")]
+    public async Task AMangledTokenIsInertAndNeverQuoted(string token)
+    {
+        await using var h = new Harness(token: token);
+
+        h.Ready();
+
+        Assert.Equal("no-token", (await h.Poster.PostHeartbeatAsync()).Skipped);
+        Assert.Empty(h.Http.Sent);
+        Assert.DoesNotContain(token, Assert.Single(h.Host.Logs), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARedirectIsAFailureAndNotFollowed()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var requests = 0;
+        var server = Task.Run(async () =>
+        {
+            while (true)
+            {
+                using var connection = await listener.AcceptTcpClientAsync();
+                var buffer = new byte[4096];
+                var read = await connection.GetStream().ReadAsync(buffer);
+                Interlocked.Increment(ref requests);
+                var answer = Encoding.ASCII.GetString(buffer, 0, read).StartsWith("POST", StringComparison.Ordinal) ? "302 Found\r\nLocation: /login" : "200 OK";
+                await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"));
+            }
+        });
+        await using var h = new Harness(options =>
+        {
+            options.HttpClient = null;
+            options.BaseUrl = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/api";
+        });
+
+        Assert.Equal(new TdlPostResult(false, 302), await h.Drive(h.Poster.PostStatsAsync()));
+        Assert.Equal(Publisher.MaxAttempts, requests);
+    }
+
     [Fact]
     public async Task UnknownClusterCountNeverSendsHeartbeats()
     {
@@ -431,6 +492,21 @@ public sealed class SafetyTests
         Assert.Equal("cluster-count-unknown", (await h.Poster.PostHeartbeatAsync()).Skipped);
         Assert.Empty(h.Http.To("heartbeat"));
         Assert.Equal("""{"server_count":100,"shard_count":4}""", Assert.Single(h.Http.To("stats")).Body);
+    }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(-1, 4)]
+    [InlineData(0, 0)]
+    public async Task AClusterIdOutsideTheCountNeverSendsHeartbeats(int id, int count)
+    {
+        await using var h = new Harness(options => options.Cluster = new TdlCluster(id, count));
+
+        h.Ready();
+
+        Assert.Equal("cluster-count-unknown", Assert.Single(h.Disabled).Reason);
+        Assert.Equal("cluster-count-unknown", (await h.Poster.PostHeartbeatAsync()).Skipped);
+        Assert.Empty(h.Http.To("heartbeat"));
     }
 
     [Fact]
@@ -467,6 +543,25 @@ public sealed class SafetyTests
 
         Assert.Equal("not-ready", (await h.Poster.PostStatsAsync()).Skipped);
         Assert.Empty(h.Http.Sent);
+    }
+
+    [Fact]
+    public async Task AFailedApplicationIdLookupIsRetried()
+    {
+        await using var h = new Harness(options => options.BotId = null);
+        var lookups = 0;
+        Task<ulong> Lookup() => ++lookups < 3 ? throw new HttpRequestException("Discord is down") : Task.FromResult(456UL);
+
+        var start = h.Poster.StartAsync(Lookup);
+        await h.Poster.StartAsync(Lookup);
+        Assert.Equal(1, lookups);
+        await h.Advance(TimeSpan.FromMinutes(2));
+        await start;
+
+        Assert.Equal(3, lookups);
+        await Harness.Until(() => h.Http.To("heartbeat").Count > 0);
+        Assert.EndsWith("/bots/456/heartbeat", h.Http.To("heartbeat")[0].Url, StringComparison.Ordinal);
+        Assert.Single(h.Host.Logs, log => log.Contains("application id", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -525,6 +620,54 @@ public sealed class CadenceTests
         h.Host.LocalServerCount = 11;
         Assert.Equal("min-gap", (await h.Poster.PostStatsAsync()).Skipped);
         Assert.Single(h.Http.To("stats"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task AStatsIntervalUnderTheGapCannotSpin(int milliseconds)
+    {
+        var measured = 0;
+        await using var h = new Harness(options =>
+        {
+            options.Stats.Interval = TimeSpan.FromMilliseconds(milliseconds);
+            options.ServerCount = () => Task.FromResult(Interlocked.Increment(ref measured) > 0 ? 10 : 0);
+        });
+
+        h.Ready();
+        await h.Advance(TimeSpan.FromMinutes(10));
+
+        Assert.InRange(measured, 8, 11);
+        Assert.Single(h.Http.To("stats"));
+    }
+
+    [Fact]
+    public async Task AnEndlessStatsIntervalStillPostsOnce()
+    {
+        await using var h = new Harness(options => options.Stats.Interval = TimeSpan.MaxValue);
+
+        h.Ready();
+        await h.Advance(TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(5));
+
+        Assert.Single(h.Http.To("stats"));
+        Assert.Empty(h.Errors);
+    }
+
+    [Fact]
+    public async Task AnExceptionFromTheClientDoesNotEndTheHeartbeat()
+    {
+        await using var h = new Harness();
+        h.Ready();
+        await Harness.Until(() => h.Http.To("heartbeat").Count == 1);
+
+        var shards = h.Host.Shards;
+        h.Host.Shards = null!;
+        await h.Advance(TimeSpan.FromSeconds(60));
+        Assert.Contains(h.Errors, error => error.Publisher == TdlPublisherKind.Heartbeat);
+        h.Host.Shards = shards;
+        await h.Advance(TimeSpan.FromSeconds(120));
+
+        Assert.True(h.Http.To("heartbeat").Count > 1);
     }
 
     [Fact]

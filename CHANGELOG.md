@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- The `post.published`, `bot.incident_opened`, `bot.incident_updated` and
+  `bot.incident_resolved` webhook events: `TdlPostPublished`, `TdlBotIncident` and
+  their names on `TdlWebhookEvents`.
+- A `Stats.Interval` below `MinGap` no longer spins on an unchanged count, and one
+  too long for a timer no longer ends the stats posts.
+- An exception while a run reads the client no longer ends that publisher: it runs
+  again a minute later.
+- A failed application id lookup is retried every minute instead of leaving the
+  bot without posts until the next `Ready`.
+- A `429` waits for its `Retry-After`. `X-RateLimit-Reset` only counts without
+  one, so a host clock that runs behind no longer stretches the wait.
+- A redirect from `BaseUrl` counts as a failure. It was followed as a `GET`, so a
+  page that answered `200` was reported as posted.
+- A stats token with whitespace or non-ASCII characters inside is refused with one
+  warning instead of failing on every post.
+- A `Cluster` whose id is not between 0 and its count minus 1 leaves heartbeats off
+  with `cluster-count-unknown` instead of sending beats the API rejects.
+
 ## 0.2.1
 
 - A shard reads `disconnected` only once Discord.Net has stopped reconnecting it.

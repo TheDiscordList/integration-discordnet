@@ -11,6 +11,8 @@ namespace TheDiscordList.DiscordNet;
 /// </summary>
 public sealed partial class TdlAutoposter : IAsyncDisposable
 {
+    private static readonly TimeSpan LookupRetry = TimeSpan.FromMinutes(1);
+
     private readonly TdlApiClient? _api;
     private readonly HttpClient? _ownedHttp;
     private readonly StatsPublisher? _stats;
@@ -21,6 +23,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private ulong? _botId;
     private int _started;
+    private int _lookingUp;
 
     internal TdlAutoposter(ITdlHost host, string? token, TdlOptions? options)
     {
@@ -40,7 +43,14 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
             return;
         }
 
-        var http = Options.HttpClient ?? (_ownedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) }));
+        if (token.Any(character => character is < '!' or > '~'))
+        {
+            WarnOnce("no-token", "The stats token contains whitespace or characters that are not plain ASCII; auto-posting is disabled. Copy it again from the listing's manage page.");
+            return;
+        }
+
+        // A followed redirect repeats the POST as a GET, and any page that answers 200 reads as posted.
+        var http = Options.HttpClient ?? (_ownedHttp = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(15) }));
         _api = new TdlApiClient(http, Options.BaseUrl, token, UserAgent, Options.TimeProvider, _stopping.Token);
 
         if (Options.Stats.Enabled)
@@ -92,7 +102,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
     internal bool IsInert => _api is null;
 
     internal TdlTopology Topology => Options.Cluster is { } cluster
-        ? Host.Topology with { ClusterId = cluster.Id, ClusterCount = cluster.Count, HasAllShards = cluster.Count == 1 }
+        ? Host.Topology with { ClusterId = cluster.Id, ClusterCount = cluster.Id >= 0 && cluster.Id < cluster.Count ? cluster.Count : null, HasAllShards = cluster.Count == 1 }
         : Host.Topology;
 
     /// <summary>Posts the server count now. Never throws; subject to the 60 second floor.</summary>
@@ -125,7 +135,41 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Called by the adapter on every ready. Starts the publishers once.</summary>
+    /// <summary>
+    /// Called by the adapter on every ready. Nothing is posted without the application id, and a
+    /// stable connection brings no second ready, so a failed lookup is tried again until it answers.
+    /// </summary>
+    internal async Task StartAsync(Func<Task<ulong>> applicationId)
+    {
+        if (_botId is { } known)
+        {
+            Start(known);
+            return;
+        }
+
+        // One lookup is enough for every shard that turns ready meanwhile.
+        if (Interlocked.Exchange(ref _lookingUp, 1) == 1)
+        {
+            return;
+        }
+
+        while (!_stopping.IsCancellationRequested)
+        {
+            try
+            {
+                Start(await applicationId().ConfigureAwait(false));
+                return;
+            }
+            catch (Exception exception)
+            {
+                WarnOnce("bot-id", $"Could not read the application id ({exception.Message}). Retrying every minute; TdlOptions.BotId skips it.");
+            }
+
+            await Task.Delay(LookupRetry, Time, _stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>Starts the publishers once.</summary>
     internal void Start(ulong botId)
     {
         if (IsInert || _stopping.IsCancellationRequested)
@@ -200,7 +244,7 @@ public sealed partial class TdlAutoposter : IAsyncDisposable
             "not-found" => $"TheDiscordList does not know bot {_botId}, or it is a server listing (404). Check TdlOptions.BotId.",
             "conflict" => "The listing is not configured for slash commands (409).",
             "cluster-count-unknown" => "Could not determine how many clusters this bot runs, and a wrong cluster_count deletes "
-                + "sibling clusters server-side. Set TdlOptions.Cluster = new(id, count) to enable heartbeats.",
+                + "sibling clusters server-side. Set TdlOptions.Cluster = new(id, count), with an id from 0 to count - 1, to enable heartbeats.",
             _ => null,
         };
 

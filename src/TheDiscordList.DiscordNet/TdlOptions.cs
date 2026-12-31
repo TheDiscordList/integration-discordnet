@@ -44,7 +44,7 @@ public sealed class TdlStatsOptions
     /// <summary>Whether the publisher runs. Default <see langword="true"/>.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>The cadence after the first post. Default 5 minutes.</summary>
+    /// <summary>The cadence after the first post, never faster than <see cref="MinGap"/>. Default 5 minutes.</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Trailing debounce after a guild join or leave. Default 20 seconds.</summary>
