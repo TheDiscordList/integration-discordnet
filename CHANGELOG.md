@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2
+
 - The `post.published`, `bot.incident_opened`, `bot.incident_updated` and
   `bot.incident_resolved` webhook events: `TdlPostPublished`, `TdlBotIncident` and
   their names on `TdlWebhookEvents`.
